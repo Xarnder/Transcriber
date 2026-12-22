@@ -32,7 +32,7 @@ def run(args):
                 "-protocol_whitelist",
                 "file",
                 "-format_whitelist",
-                "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,mpeg,mpegvideo,mpegts",
+                "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,mpeg,mpegvideo,mpegts,mp3,wav",
             ]
     p = subprocess.run(
         args, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW

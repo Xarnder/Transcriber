@@ -1,5 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Guide from "../lib/Guide.svelte";
+  let files = $state<string[]>([]);
+  import Theme from "../lib/Theme.svelte";
+  import { goto } from "$app/navigation";
+  import { request } from "../lib/api";
+  function playback(id: number) {
+    goto("/playback/?id=" + id + (page === "History" ? "&from=history" : ""));
+  }
   import { duration, name } from "../lib/display";
   type Job = {
     id: number;
@@ -13,8 +21,8 @@
     progress: number;
     updated: number;
     present: number;
+    has_txt: number;
   };
-  type Word = { text: string; start: number; end: number };
   type Settings = {
     language: string;
     mode: string;
@@ -30,18 +38,6 @@
     words: boolean;
     retry: boolean;
     alongside: boolean;
-  };
-  type Review = {
-    doc: {
-      transcription: {
-        words: Word[];
-        segments: Word[];
-        text: string;
-        alignment_issues: unknown[];
-      };
-    };
-    edited: string | null;
-    formats: string[];
   };
   let page = $state("Transcriptions"),
     root = $state(""),
@@ -61,18 +57,14 @@
     folders = $state<string[]>([]),
     folder = $state(""),
     browser = $state<HTMLDialogElement>()!,
-    viewer = $state<HTMLDialogElement>()!,
-    player = $state<HTMLVideoElement>()!,
-    review = $state<Review>(),
-    current = $state(0),
-    position = $state(0),
-    draft = $state(""),
-    find = $state(""),
-    media = $state(""),
     online = $state(false);
   let all = $derived(
     Object.values(jobs).filter((j) =>
-      page === "History" ? j.updated > 0 : j.root === root && j.present,
+      page === "History"
+        ? j.updated > 0
+        : j.present &&
+          (j.root === root ||
+            j.root.replace(/\\$/, "") + "\\" + j.rel === root),
     ),
   );
   let list = $derived(
@@ -115,7 +107,7 @@
     elapsed = $derived(tracking.reduce((a, j) => a + j.elapsed, 0)),
     speed = $derived(done / elapsed || 0);
   const columns: [keyof Job, string][] = [
-    ["rel", "Video"],
+    ["rel", "File"],
     ["root", "Directory"],
     ["duration", "Duration"],
     ["size", "Size"],
@@ -126,19 +118,16 @@
   const count = (s: string) => all.filter((j) => j.status === s).length;
   async function api(action: string, data: unknown = {}) {
     notice = "";
-    const res = await fetch("/api/" + action, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-local": "1" },
-      body: JSON.stringify(data),
-    });
-    const result = await res.json();
-    if (!res.ok) {
-      notice = result.detail;
-      throw Error(notice);
+    try {
+      return await request(action, data);
+    } catch (error) {
+      notice = String(error);
+      throw error;
     }
-    return result;
   }
   onMount(() => {
+    if (new URLSearchParams(location.search).get("tab") === "history")
+      page = "History";
     api("settings").then((v) => (settings = v));
     const stream = new EventSource("/events");
     stream.onerror = () => (online = false);
@@ -154,17 +143,45 @@
     return () => stream.close();
   });
   async function scan() {
-    busy = "Scanning videos…";
+    busy = "Scanning files…";
     try {
-      root = path = await api("scan", { path });
+      root = path = await api("scan", {
+        path: path.trim().replace(/^"|"$/g, ""),
+      });
       selected = [];
       filter = search = "";
     } finally {
       busy = "";
     }
   }
+  let picking = $state(false);
+  async function chooseFolder(output = false) {
+    picking = true;
+    try {
+      const folder = await api("choose-folder");
+      if (!folder) return;
+      if (output && settings) settings.output = folder;
+      else if (!output) {
+        path = folder;
+        await scan();
+      }
+    } catch (error) {
+      notice = String(error);
+    } finally {
+      picking = false;
+    }
+  }
+  async function openTxt(id: number) {
+    try {
+      await api("open-txt", { id });
+    } catch (error) {
+      notice = String(error);
+    }
+  }
   async function browse(p: string) {
-    folders = await api("browse", { path: p });
+    const entries = await api("browse", { path: p });
+    folders = p ? entries.folders : entries;
+    files = p ? entries.files : [];
     folder = p;
     browser.showModal();
   }
@@ -172,51 +189,15 @@
     await api("queue", { ids, force });
     selected = [];
   }
-  async function open(j: Job) {
-    review = await api("review", { id: j.id });
-    current = j.id;
-    draft = review?.edited ?? review?.doc.transcription.text ?? "";
-    find = "";
-    position = 0;
-    media = "/file/" + j.id + "/video";
-    viewer.showModal();
-  }
-  function shortcuts(e: KeyboardEvent) {
-    if (
-      !viewer?.open ||
-      !player ||
-      ["TEXTAREA", "INPUT", "VIDEO"].includes(
-        (e.target as HTMLElement)?.tagName,
-      )
-    )
-      return;
-    if (e.code === "Space") {
-      e.preventDefault();
-      if (player.paused) player.play();
-      else player.pause();
-    }
-    if (e.code === "ArrowLeft") player.currentTime -= 5;
-    if (e.code === "ArrowRight") player.currentTime += 5;
-  }
-  let tr = $derived(review?.doc.transcription);
-  let timed = $derived.by(() => {
-    if (!tr) return [];
-    let i = 0;
-    const { words, segments } = tr;
-    return segments.map((s) => {
-      const start = i;
-      while (i < words.length && words[i].start < s.end) i++;
-      return { ...s, items: words.slice(start, i) };
-    });
-  });
 </script>
 
 <svelte:head><title>Transcriber · Local studio</title></svelte:head>
-<svelte:window onkeydown={shortcuts} />
+
 <header>
   <div class="brand"><span>▮╽▮</span> Transcriber</div>
   <nav>
-    {#each ["Transcriptions", "History", "Settings"] as item (item)}<button
+    {#each ["Transcriptions", "History", "Settings", "Help & Guide"] as item (item)}<button
+        aria-current={page === item ? "page" : undefined}
         class={{ chosen: page === item }}
         onclick={() => {
           page = item;
@@ -228,11 +209,16 @@
         {item}
       </button>{/each}
   </nav>
-  <small class="right">{online ? "●  Local session" : "Connecting…"}</small>
+  <div class="row right">
+    <small>{online ? "●  Local session" : "Connecting…"}</small>
+    <Theme />
+  </div>
 </header>
 <main>
   {#if notice}<p class="alert">{notice}</p>{/if}
-  {#if page === "Settings" && settings}
+  {#if page === "Help & Guide"}
+    <Guide />
+  {:else if page === "Settings" && settings}
     <h1>Settings</h1>
     <form
       onsubmit={async (e) => {
@@ -290,7 +276,7 @@
           <input type="checkbox" bind:checked={settings.retry} /> Retry errors once
         </label>
         <label>
-          <input type="checkbox" bind:checked={settings.skip} /> Skip completed videos
+          <input type="checkbox" bind:checked={settings.skip} /> Skip completed files
         </label>
       </section>
       <section>
@@ -310,7 +296,7 @@
         </label>
         <label>
           <input type="checkbox" bind:checked={settings.alongside} /> Save alongside
-          videos
+          files
         </label>
         <label>
           Output directory<input
@@ -319,6 +305,13 @@
             bind:value={settings.output}
           />
         </label>
+        <button
+          type="button"
+          disabled={settings.alongside || picking}
+          onclick={() => chooseFolder(true)}
+        >
+          Choose output folder…
+        </button>
         <label>Model cache<input required bind:value={settings.cache} /></label>
         <label>
           Temporary audio<input required bind:value={settings.temp} />
@@ -351,17 +344,23 @@
         <input
           aria-label="Root directory"
           list="recent"
-          placeholder="Enter a video folder or browse local drives"
+          placeholder="Enter a folder or a video, MP3 or WAV file path"
           bind:value={path}
           onkeydown={(e) => e.key === "Enter" && scan()}
         /><datalist id="recent">
           {#each recent as r (r)}<option value={r}></option>{/each}
         </datalist>
-        <button onclick={() => browse("")}>Browse</button><button
-          disabled={!path || !!busy}
-          onclick={scan}
+        <button
+          disabled={picking || !!busy}
+          onclick={() => chooseFolder()}
+          title="Open the Windows folder picker with pinned folders"
         >
-          {busy || (path === root ? "Refresh" : "Scan folder")}
+          {picking && !busy ? "Choosing folder…" : "Choose folder…"}
+        </button>
+        <button disabled={picking} onclick={() => browse("")}>
+          Browse
+        </button><button disabled={!path || !!busy} onclick={scan}>
+          {busy || (path === root ? "Refresh" : "Scan")}
         </button>
       </div>
     {/if}
@@ -381,7 +380,7 @@
         </div>
         <progress value={done} max={total || 1}></progress>
         <div class="row stats">
-          {#each [["Videos", all.length], ["Completed", count("completed")], ["Pending", count("pending")], ["Failed", count("failed")], ["Duration", duration(all.reduce((a, j) => a + j.duration, 0))], ["Elapsed", duration(elapsed)], ["Remaining", duration((total - done) / speed)], ["Speed", speed.toFixed(1) + "×"]] as stat (stat[0])}<div>
+          {#each [["Files", all.length], ["Completed", count("completed")], ["Pending", count("pending")], ["Failed", count("failed")], ["Duration", duration(all.reduce((a, j) => a + j.duration, 0))], ["Elapsed", duration(elapsed)], ["Remaining", duration((total - done) / speed)], ["Speed", speed.toFixed(1) + "×"]] as stat (stat[0])}<div>
               <small>{stat[0]}</small><b>{stat[1]}</b>
             </div>{/each}
         </div>
@@ -400,7 +399,7 @@
       <div class="row tools">
         <input
           type="search"
-          placeholder="Search videos"
+          placeholder="Search files"
           bind:value={search}
         /><select aria-label="Status" bind:value={filter}>
           <option value="">
@@ -414,7 +413,7 @@
               queue(all.filter((j) => j.status === "failed").map((j) => j.id))}
           >
             Retry failed
-          </button>{/if}<small class="right">{list.length} videos</small>
+          </button>{/if}<small class="right">{list.length} files</small>
       </div>
       <div class="scroll">
         <table>
@@ -458,7 +457,7 @@
                 <td>
                   {#if j.status === "completed"}<button
                       class="link"
-                      onclick={() => open(j)}
+                      onclick={() => playback(j.id)}
                     >
                       {name(j.rel)}
                     </button>{:else}{name(j.rel)}{/if}{#if j.error}<div
@@ -482,6 +481,22 @@
                   {duration(j.elapsed)}
                 </td>
                 <td>
+                  {#if j.status === "completed"}
+                    <button
+                      class="playback-button"
+                      onclick={() => playback(j.id)}
+                    >
+                      ▶ Playback
+                    </button>
+                  {/if}
+                  {#if j.has_txt}
+                    <button
+                      title="Open the original transcript in your Windows text editor"
+                      onclick={() => openTxt(j.id)}
+                    >
+                      Open TXT
+                    </button>
+                  {/if}
                   {#if ["extracting", "pending", "transcribing"].includes(j.status)}<button
                       onclick={() => api("cancel", { ids: [j.id] })}
                     >
@@ -502,8 +517,8 @@
                 <td colspan="9" class="empty">
                   <h2>
                     {root || page === "History"
-                      ? "No matching videos"
-                      : "Choose a video folder to begin"}
+                      ? "No matching files"
+                      : "Choose a folder or recording to begin"}
                   </h2>
                   {#if !root && page !== "History"}Nested folders are included.
                     Video and audio stay on this computer.{/if}
@@ -545,99 +560,16 @@
     {#each folders as f (f)}<button onclick={() => browse(f)}>
         › {name(f) || f}
       </button>{/each}
+    {#each files as f (f)}
+      <button
+        onclick={() => {
+          path = f;
+          browser.close();
+          scan();
+        }}
+      >
+        Open · {name(f)}
+      </button>
+    {/each}
   </div>
-</dialog>
-<dialog
-  class="viewer"
-  bind:this={viewer}
-  onclose={() => {
-    player?.pause();
-    review = undefined;
-  }}
->
-  {#if review && tr}
-    <div class="row">
-      <h2>{name(jobs[current].rel)}</h2>
-      <button class="right" onclick={() => viewer.close()}>Close</button>
-    </div>
-    {#if notice}<p>{notice}</p>{/if}
-    <div class="review">
-      <div>
-        <!-- svelte-ignore a11y_media_has_caption -->
-        <video
-          controls
-          bind:this={player}
-          src={media}
-          bind:currentTime={position}
-        ></video>
-        <div class="row">
-          <button
-            onclick={async () => {
-              notice = "Creating proxy…";
-              await api("proxy", { id: current });
-              media = "/file/" + current + "/proxy";
-              notice = "Proxy ready";
-            }}
-          >
-            Create playback proxy
-          </button>
-          {#each review.formats as ext (ext)}<a
-              href={"/file/" + current + "/" + ext}
-            >
-              {ext.toUpperCase()}
-            </a>{/each}
-        </div>
-        <h2>Edited copy</h2>
-        <textarea aria-label="Edited transcript" bind:value={draft}></textarea>
-        <p>
-          {draft !== tr.text
-            ? "Edited text is unaligned. Timing follows the original."
-            : "Original timing available."}
-        </p>
-        <button onclick={() => navigator.clipboard.writeText(draft)}>
-          Copy
-        </button>
-        <button
-          class="primary"
-          onclick={async () => {
-            await api("edit", { id: current, text: draft });
-            notice = "Edit saved locally";
-          }}
-        >
-          Save edit
-        </button>
-      </div>
-      <div>
-        <h2>Original transcript</h2>
-        <input
-          type="search"
-          placeholder="Find in transcript"
-          bind:value={find}
-        />
-        {#if tr.alignment_issues.length}<p class="alert">
-            Some words could not be aligned.
-          </p>{/if}
-        <details><summary>Full text</summary>{tr.text}</details>
-        <div class="segments">
-          {#each timed.filter((s) => s.text
-              .toLowerCase()
-              .includes(find.toLowerCase())) as s (s)}
-            <div class={{ playing: position >= s.start && position < s.end }}>
-              <button
-                class="link"
-                onclick={() => (player.currentTime = s.start)}
-              >
-                {duration(s.start)}
-              </button>
-              {#if tr.words.length}{#each s.items as w (w)}<button
-                    onclick={() => (player.currentTime = w.start)}
-                  >
-                    {w.text}
-                  </button>{/each}{:else}{s.text}{/if}
-            </div>
-          {/each}
-        </div>
-      </div>
-    </div>
-  {/if}
 </dialog>

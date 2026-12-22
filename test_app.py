@@ -78,8 +78,9 @@ def test_queue(library, monkeypatch):
         worker.join()
 
 
-def test_extract(tmp_path):
-    path = tmp_path / "voice é.mp4"
+@pytest.mark.parametrize("extension", ["mov", "mp4", "mkv", "mp3", "wav"])
+def test_extract(tmp_path, extension):
+    path = tmp_path / ("voice é." + extension)
     run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", path])
     audio, *_ = extract(path, tmp_path)
     assert abs(len(audio) - 16000) < 500 and len(list(tmp_path.iterdir())) == 1
@@ -145,3 +146,54 @@ def test_gpu(tmp_path):
         w["start"] for w in tr["words"] if w["text"].lower() == "their"
     ] == pytest.approx([0.98 + 29.3 * i for i in range(5)], abs=0.1)
     save(tmp_path / "gpu", doc, ["txt"])
+
+
+def test_single_and_mixed_media(library):
+    for ext in ["Mp3", "WAV", "mkv"]:
+        (library / ("clip." + ext)).touch()
+    app.scan(library / "clip.Mp3")
+    assert len(app.rows("select * from jobs where present=1")) == 3
+    assert len(app.api("browse", dict(path=str(library)))["files"]) == 3
+    app.scan(library)
+    jobs = app.rows("select * from jobs where present=1")
+    assert len(jobs) == 5
+    app.enqueue([j["id"] for j in jobs])
+    assert len({j["base"] for j in app.rows("select * from jobs")}) == 5
+    with pytest.raises(ValueError):
+        app.scan(library / "Nested é" / "sample 1.txt")
+
+
+def test_native_picker(library, monkeypatch):
+    def simulate(path):
+        monkeypatch.setattr(
+            app.subprocess,
+            "run",
+            lambda *a, **kw: SimpleNamespace(returncode=0, stdout=path.encode("utf-8")),
+        )
+        return app.api("choose-folder", {})
+
+    assert simulate("") is None
+    assert simulate((library / "Nested é").as_posix()) == str(library / "Nested é")
+    with pytest.raises(app.HTTPException):
+        simulate(str(library / "unavailable"))
+
+
+def test_open_txt(library, monkeypatch):
+    calls = []
+    monkeypatch.setattr(os, "startfile", lambda path, mode: calls.append((path, mode)))
+    app.enqueue([1])
+    path = Path(app.get(1)["base"] + ".txt")
+    path.parent.mkdir(parents=True)
+    path.write_text("Original")
+    with pytest.raises(app.HTTPException):
+        app.api("open-txt", dict(id=1))
+    app.update(1, status="completed")
+    app.api("open-txt", dict(id=1, path="ignored.exe"))
+    assert calls == [(str(path), "open")]
+    path.unlink()
+    with pytest.raises(app.HTTPException):
+        app.api("open-txt", dict(id=1))
+    app.update(1, config=json.dumps({"formats": []}))
+    with pytest.raises(app.HTTPException):
+        app.api("open-txt", dict(id=1))
+    assert len(calls) == 1

@@ -1,17 +1,26 @@
 # Transcriber for Windows
 
-Transcribe folders of video on your own NVIDIA GPU with [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0). Click a word to hear it in context, edit the transcript, and export text or subtitles. After setup, transcription works offline without an account or API key.
+Transcribe audio and video locally with [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) on an NVIDIA RTX 4090. Click a word in the transcript to hear it in context, save an edited copy, or export subtitles. After setup, transcription works offline without an account or API key.
 
-- Scan nested folders and queue selected videos. Pause, retry failures, or resume after restarting.
-- Choose Full or Nano, automatic language detection or one of 14 languages, and verbatim or clean text.
-- Export TXT and JSON with native word timestamps. Optionally generate SRT and WebVTT subtitles.
-- Monitor GPU usage and processing speed in a local browser interface.
+**[Download the ZIP](https://github.com/Xarnder/Transcriber/archive/refs/heads/main.zip)** · [Installation](#quick-start) · [Playback](#playback-and-editing) · [Benchmarks](#validation)
+
+| Type | Supported formats |
+| --- | --- |
+| Audio | MP3, WAV |
+| Video | MOV, MP4, MKV, AVI, WebM, M4V, WMV, MPEG, MPG |
+| Transcript and subtitle exports | TXT, JSON, SRT, WebVTT |
 
 ## Quick start
 
-The installer explicitly requires an **RTX 4090**. There is no CPU fallback.
+**Requirements** — Windows 11 x64, an RTX 4090 with a CUDA 13 capable driver, Python 3.12 with the Python launcher and Tkinter, Node.js 24 with npm, and curl.exe. The installer checks for the RTX 4090 explicitly. There is no CPU fallback. Allow about 20 GB of free SSD space for packages and models, plus room for any playback proxies.
 
-Install Git and use Windows 11 x64, a CUDA 13 capable NVIDIA driver, Python 3.12 with the py launcher, Node 24 with npm, curl.exe and FFmpeg with FFprobe. If FFmpeg is missing, the script tries WinGet for the current user. If package aliases are unavailable, reopen PowerShell after installation. Allow about 20 GB free SSD space for packages, downloads and models, plus space for any playback proxies.
+1. Download and extract the entire ZIP. Keep the launcher in the project folder.
+2. Double-click **`Transcriber.bat`**. On first use it installs both models and builds the browser interface. Leave the window open while it downloads several GB. If FFmpeg or FFprobe is missing, setup tries to install them with WinGet.
+3. Open [Transcriber](http://127.0.0.1:8742) if your browser doesn’t open automatically. Use the same launcher next time. You can create a desktop shortcut to it.
+
+Dark mode is on by default. The **Dark mode** switch saves your preference in the current browser. Open **Help & Guide** for instructions and troubleshooting inside the app.
+
+### Manual installation and updates
 
 ```powershell
 git clone https://github.com/Xarnder/Transcriber.git
@@ -20,28 +29,44 @@ cd Transcriber
 .\start.ps1
 ```
 
-Omit `-Nano` to install only Full. Installation verifies CUDA, BF16 and the RTX 4090, creates an isolated Python environment under LocalAppData, installs pinned dependencies, downloads weights with SHA-256 verification, runs npm ci and builds the frontend. Normal launches work offline. The optional validation fixture downloads once on first use.
+Omit `-Nano` to install only Full. Setup verifies CUDA and BF16, creates an isolated Python environment under LocalAppData, installs dependencies, verifies model weights with SHA-256 and builds the frontend.
+
+**Updating an existing installation:** Stop the server with `.\stop.ps1`. Run `git pull --ff-only` from a Git checkout or extract a fresh ZIP. Run `.\install.ps1 -Nano` from the updated folder to rebuild the interface, then double-click `Transcriber.bat`. The installer reuses cached models.
+
+FastAPI serves the compiled SvelteKit interface and API on the loopback address. Closing the browser leaves the queue running. To release GPU memory and exit, run `.\stop.ps1` from PowerShell in the project folder. Allow any active extraction or GPU batch to finish before restarting. Logs and SQLite state are under `%LOCALAPPDATA%\Transcriber`.
+
+## Transcribe a recording or folder
+
+1. **Choose the input.** Use **Choose folder** to access pinned folders through Windows Quick access. Use **Browse** for individual files or the in-app directory list. You can also paste an absolute path and press Enter. Folder scans include nested directories on local fixed and removable drives. Links, junctions and network paths are excluded.
+2. **Check Settings.** Defaults are Full, English, verbatim, BF16, GPU 0 and automatic batching starting at eight. Nano is smaller and faster in the tests below. Choose from 14 languages or use automatic detection. Clean mode can omit repetitions and fillers. Keep **Include words in JSON** enabled for word-level playback. Settings apply to newly queued jobs.
+3. **Start a job.** Click **Start** on one row or check several files and choose **Transcribe selected**. **Transcribe all** includes files hidden by filters. Completed jobs with the required files are skipped by default. Explicitly selecting completed files or clicking **Re-run** replaces generated output for those recordings.
+4. **Monitor progress.** The dashboard shows completed audio batches, processing speed, estimated time remaining and hardware usage. Pause prevents the next job from starting. Cancellation takes effect after extraction or the current batch.
+
+### Queue recovery
+
+The SQLite queue retries failed jobs once by default. After a restart, interrupted recordings start again from the beginning. Completed recordings are the recovery checkpoint. **History** shows the latest state for each tracked path. Refresh after changing source files so the app can compare sizes and modification times.
+
+One upcoming audio track can be prepared while the GPU works. If GPU memory runs out, the engine halves the batch size down to one. Processing time includes extraction even when it overlaps inference on another recording. Dashboard speed and ETA use aggregate processing times, including completed entries in the displayed collection.
+
+## Playback and editing
+
+Choose **Playback** or click a completed filename to open its dedicated playback page. For just the plain text, **Open TXT** opens the original export in your default Windows text editor when TXT was enabled for that job.
+
+| Action | How it works |
+| --- | --- |
+| Hear a word | Click a word or segment timestamp. Playback starts 0.25 seconds before it. Choose **At the word**, 0.5 seconds or 1 second in the **Start** menu to adjust the lead-in. |
+| Inspect timing | Hover over a word to see its start and end. The spoken word and current passage are highlighted during playback. |
+| Find a passage | Search the transcript. Scrolling manually pauses **Follow playback**. Check it again to resume automatic scrolling. |
+| Control playback | Outside text fields and media controls, press Space to play or pause and ← or → to seek five seconds. |
+| Edit text | Expand **Edit a copy**, make changes and click **Save edit**. **Copy** uses the editable text. Downloads and timing remain tied to the original transcript. |
+
+If only segment timestamps appear, enable **Include words in JSON** in Settings and re-run the recording. Words the model couldn’t align have no invented timestamps. For video formats your browser can’t play, choose **Create playback proxy** to create an H.264/AAC copy without modifying the original.
+
+Edits are stored without timestamps under `%LOCALAPPDATA%\Transcriber\edits`, keyed by job ID and source modification time. Re-running the same source version retains the edited copy. Playback proxies remain in LocalAppData until removed.
+
+## Model compatibility
 
 The tested stack uses Torch and TorchAudio 2.11.0+cu130 and Transformers 5.27.1. Native alignment needs a matching TorchAudio build. Optional Hub kernels are disabled for offline startup. The engine checks CUDA placement of all model parameters and rejects mismatched precision. Full model revision `e7a14c47621a0b2f905fe22e42f601ac0e218201` and Nano revision `d99838e261282b5198596c33d7a106ca66230ff0` were tested. A fresh download resolves the model repository revision and records it under the model folder. For a different cache, copy both model directories including their revision files before changing Settings.
-
-## Start and stop
-
-Open PowerShell in the project directory. On the configured machine run:
-
-```powershell
-.\start.ps1
-```
-
-The browser opens automatically at [127.0.0.1:8742](http://127.0.0.1:8742). FastAPI serves the compiled SvelteKit interface and API on this loopback address. Closing it leaves the queue running. To release the model and exit, run `.\stop.ps1`. Allow active extraction or a GPU batch to finish before restarting. Logs and SQLite state are under `%LOCALAPPDATA%\Transcriber`. Do not start a second worker on the same database.
-
-## Workflow
-
-1. Choose **Browse** and **Scan this folder**, or type an absolute folder and press Enter. Local fixed and removable drives are supported. Links, junctions and network paths are excluded. Use trusted video files. Supported extensions are MP4, MOV, MKV, AVI, WebM, M4V, WMV, MPEG and MPG.
-2. Settings apply to newly queued jobs. Defaults are Full, English, verbatim, BF16, device 0 and automatic batching starting at eight. Auto language detection leaves the language field as auto. Clean mode can omit repetitions and fillers. The original recording stays untouched.
-3. **Transcribe all** applies to the whole folder, including hidden filter results. With skip enabled, completed entries with the required files are skipped. Explicitly selecting completed videos or clicking Re-run regenerates the original output. Review settings before starting. Pause prevents the next video starting. Cancellation takes effect between extraction and inference or after the current batch. Saving finishes atomically per file.
-4. The queue uses SQLite WAL. Failed jobs retry once by default. Refresh after changing files. Size and modification time identify changes. Interrupted jobs restart from the beginning of the affected video at launch. The completed video is the recovery checkpoint. One upcoming audio track may be prepared while the GPU works. VRAM exhaustion halves the current batch down to one. Processing time includes extraction even when overlapped. Dashboard speed and ETA use aggregate processing times, including completed entries in the displayed collection.
-5. Click a completed filename to review. Click words or timestamps to seek. Space toggles playback and left/right seek five seconds outside inputs and native video controls. If playback fails, create an H.264/AAC proxy. Proxies remain in LocalAppData until removed. Edited text is saved separately in the edits directory by video ID and source modification time. Copy uses the editable text. Downloads and highlights always use the original alignment. Edits have no timing. Re-running replaces generated files and retains the edited copy for the same source version.
-6. History shows the latest state of each tracked path. The application does not keep a full archive of previous inference runs.
 
 ## Output and timing
 

@@ -1,4 +1,6 @@
 import asyncio, json, os, sqlite3, threading, time, ctypes
+import subprocess
+import sys
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -10,7 +12,7 @@ from engine import Engine, HOME, extract, probe, save, atomic, run
 
 PORT = 8742
 URL = f"http://127.0.0.1:{PORT}"
-VIDEO = set(".mp4 .mov .mkv .avi .webm .m4v .wmv .mpeg .mpg".split())
+MEDIA = set(".mp4 .mov .mkv .avi .webm .m4v .wmv .mpeg .mpg .mp3 .wav".split())
 ACTIVE = ("pending", "extracting", "transcribing", "saving")
 DEFAULT = dict(
     language="en",
@@ -68,7 +70,7 @@ def put(k, v):
 def get(i):
     r = rows("select * from jobs where id=?", i)
     if not r:
-        raise HTTPException(404, "Unknown video")
+        raise HTTPException(404, "Unknown recording")
     return r[0]
 
 
@@ -102,8 +104,8 @@ def local(value):
 def source(j):
     root = local(j["root"])
     path = local(root / j["rel"])
-    if not path.is_relative_to(root) or path.suffix.lower() not in VIDEO:
-        raise ValueError("Invalid video")
+    if not path.is_relative_to(root) or path.suffix.lower() not in MEDIA:
+        raise ValueError("Invalid recording")
     s = path.stat()
     if (s.st_size, s.st_mtime_ns) != (j["size"], j["mtime"]):
         raise ValueError("Source changed. Refresh folder.")
@@ -111,12 +113,18 @@ def source(j):
 
 
 def scan(root):
-    root = local(root)
+    selected = local(root)
+    single = selected.is_file()
+    if single and selected.suffix.lower() not in MEDIA:
+        raise ValueError(
+            "Unsupported recording format. Choose a video, MP3 or WAV file."
+        )
+    root = selected.parent if single else selected
     if not root.is_dir():
         raise ValueError("Folder unavailable")
     known = {j["rel"]: j for j in rows("select * from jobs where root=?", str(root))}
-    files = []
-    for folder, dirs, names in os.walk(root):
+    files = [selected] if single else []
+    for folder, dirs, names in [] if single else os.walk(root):
         dirs[:] = [
             n
             for n in dirs
@@ -126,7 +134,7 @@ def scan(root):
         files.extend(
             Path(folder) / n
             for n in names
-            if Path(n).suffix.lower() in VIDEO and not (Path(folder) / n).is_symlink()
+            if Path(n).suffix.lower() in MEDIA and not (Path(folder) / n).is_symlink()
         )
 
     def inspect(p):
@@ -163,9 +171,12 @@ def scan(root):
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(inspect, files))
     seen = {str(p.relative_to(root)) for p in files}
-    for rel in known.keys() - seen:
+    for rel in [] if single else known.keys() - seen:
         update(known[rel]["id"], present=0)
-    put("recent", [str(root)] + [x for x in pref("recent", []) if Path(x) != root][:9])
+    put(
+        "recent",
+        [str(selected)] + [x for x in pref("recent", []) if Path(x) != selected][:9],
+    )
 
 
 def destination(j, c):
@@ -380,7 +391,8 @@ async def events():
         prev = {}
         while not stop.is_set():
             jobs = rows(
-                "select id,root,rel,size,duration,status,progress,elapsed,error,updated,present from jobs"
+                """select id,root,rel,size,duration,status,progress,elapsed,error,updated,present,
+                (status='completed' and instr(config,'"txt"')>0) as has_txt from jobs"""
             )
             diff = [j for j in jobs if prev.get(j["id"]) != j]
             prev = {j["id"]: j for j in jobs}
@@ -405,10 +417,53 @@ def edition(j):
     return HOME / "edits" / f"{j['id']}-{j['mtime']}.txt"
 
 
+picker_lock = threading.Lock()
+
+
+def choose_folder():
+    if not picker_lock.acquire(blocking=False):
+        raise ValueError("A Windows folder picker is already open.")
+    try:
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("pick_folder.py"))],
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if result.returncode:
+            raise ValueError(
+                "Windows folder picker unavailable. Use Browse or paste a local path."
+            )
+        selected = result.stdout.decode("utf-8")
+        if not selected:
+            return None
+        folder = local(selected)
+        if not folder.is_dir():
+            raise ValueError("Selected folder is unavailable.")
+        return str(folder)
+    finally:
+        picker_lock.release()
+
+
 @app.post("/api/{action}")
 def api(action: str, data: dict):
     global server
     try:
+        if action == "choose-folder":
+            return choose_folder()
+        if action == "open-txt":
+            j = get(data["id"])
+            if (
+                j["status"] != "completed"
+                or "txt" not in json.loads(j["config"])["formats"]
+            ):
+                raise ValueError("No TXT export for this recording.")
+            transcript = local(j["base"] + ".txt")
+            if not transcript.is_file():
+                raise ValueError(
+                    "TXT file missing. Re-run with TXT enabled to recreate it."
+                )
+            os.startfile(str(transcript), "open")
+            return True
         if action == "settings":
             if data:
                 c = {**DEFAULT, **data}
@@ -431,11 +486,15 @@ def api(action: str, data: dict):
                     if ctypes.windll.kernel32.GetDriveTypeW(x) in (2, 3)
                 ]
             folder = local(data["path"])
-            return sorted(
-                str(x)
-                for x in folder.iterdir()
-                if not x.is_symlink() and not x.is_junction() and x.is_dir()
-            )
+            folders, files = [], []
+            for x in folder.iterdir():
+                if x.is_symlink() or x.is_junction():
+                    continue
+                if x.is_dir():
+                    folders.append(str(x))
+                elif x.suffix.lower() in MEDIA and x.is_file():
+                    files.append(str(x))
+            return {"folders": sorted(folders), "files": sorted(files)}
         if action == "scan":
             scan(data["path"])
             return str(local(data["path"]))
@@ -508,8 +567,9 @@ def media(i: int, ext: str):
     if j["status"] != "completed":
         raise HTTPException(404)
     path = source(j)
-    if ext == "video":
-        return FileResponse(path)
+    if ext in ("video", "source"):
+        mime = {".mp3": "audio/mpeg", ".wav": "audio/wav"}.get(path.suffix.lower())
+        return FileResponse(path, media_type=mime)
     if ext == "proxy":
         return FileResponse(proxy(j))
     if ext not in ["json", *json.loads(j["config"])["formats"]]:

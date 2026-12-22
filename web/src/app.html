@@ -2,6 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <script>
+      try {
+        if (localStorage.getItem("transcriber.theme") === "light")
+          document.documentElement.dataset.theme = "light";
+      } catch {}
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="text-scale" content="scale" />
     %sveltekit.head%
