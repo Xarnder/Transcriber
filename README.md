@@ -2,13 +2,14 @@
 
 Transcribe audio and video locally with [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) on an NVIDIA RTX 4090. Click a word to hear it in context, edit a copy of the transcript, or watch a sequence of videos in fullscreen with synchronized subtitles. After setup, transcription works offline without an account or API key.
 
-**[Download the ZIP](https://github.com/Xarnder/Transcriber/archive/refs/heads/main.zip)** · [Installation](#quick-start) · [Playback](#playback-and-editing) · [Autoplay](#playback-order-and-autoplay) · [Shortcuts](#keyboard-shortcuts) · [Benchmarks](#validation)
+**[Download the ZIP](https://github.com/Xarnder/Transcriber/archive/refs/heads/main.zip)** · [Installation](#quick-start) · [AI Editor](#transcribe-ai-editor) · [Playback](#playback-and-editing) · [Autoplay](#playback-order-and-autoplay) · [Shortcuts](#keyboard-shortcuts) · [Benchmarks](#validation)
 
 | Type | Supported formats |
 | --- | --- |
 | Audio | MP3, WAV |
 | Video | MOV, MP4, MKV, AVI, WebM, M4V, WMV, MPEG, MPG |
 | Transcript and subtitle exports | TXT, JSON, SRT, WebVTT |
+| AI Editor exports | TXT, Markdown (.md) |
 
 ## Quick start
 
@@ -25,6 +26,15 @@ Dark mode is on by default. The **Dark mode** switch saves your preference in th
 ```powershell
 git clone https://github.com/Xarnder/Transcriber.git
 cd Transcriber
+.\install.ps1 -Nano
+.\start.ps1
+```
+
+For an existing Git checkout, let active transcriptions finish, then run these commands from the project folder to update the server, install the isolated MCP dependencies and rebuild the interface.
+
+```powershell
+.\stop.ps1
+git pull --ff-only
 .\install.ps1 -Nano
 .\start.ps1
 ```
@@ -100,6 +110,29 @@ Use these shortcuts outside text fields and native media controls.
 | H | Toggle spoken-word highlighting |
 | `[` / `]` | Shift subtitles 0.1 seconds earlier or later |
 
+## Transcribe AI Editor
+
+Optional batch editing uses your signed-in Codex account over a local MCP connection. It requires no separate API key or local editing model. **Codex may process selected text outside this PC.** Normal Codex approvals, account limits and context limits apply. Transcription and playback remain local.
+
+### Connect once
+
+1. Run setup and open **Settings → Connect to Codex**. Register the displayed STDIO command and script once in Codex, or use the supplied PowerShell command with the Codex CLI installed. Start a new chat and paste **Copy connection test**. Restart Codex if the server is missing. Update its script path if you move the project.
+2. Confirm that Codex reports the app online and storage ready. The connection test reads no transcripts.
+
+### Edit a batch
+
+1. Open [Transcribe AI Editor](http://127.0.0.1:8742/?tab=editor), choose a recording folder, select completed rows and click **New version**. Start with original text, saved manual edits or an earlier column. Choose Summary, Rewrite, Importance ranking or Custom. Adjust the instructions and choose TXT or Markdown.
+2. **Review batch** shows the selected files and destination. Missing inputs require explicit exclusion. **Try one first** holds the remaining rows until you choose **Process remaining**.
+3. Create the version, use **Copy instructions for Codex** and paste into a local Codex chat. Approve the editor tools. Keep the batch reference private. Copying alone does not start a run. The MCP server exposes selected text through that reference and has no media, directory listing or arbitrary path tools.
+4. Watch the grid update. Choose **Open result** to compare input and output, copy, download or open the file. Select a version header to inspect its instructions or open its folder. Use a new column for another edit. Timed playback always uses the original.
+5. Pause stops new claims. If a chat stops, wait 30 minutes after its last activity or stop the chat and release stalled claims. Resume or retry failed rows, then paste **Copy resume instructions** into a fresh Codex chat. Completed files are skipped. Cancel closes unfinished work. Check long outputs for completeness and factual accuracy.
+
+### Example workflow
+
+Select three interviews and create **V1 · Summary** from the originals. Create **V2 · Importance ranking** from those same originals to score every point. For a shorter script based on the summaries, choose **V1 · Summary** as the source for **V3 · Rewrite**. Each recording now has three independent files. Open V3 to compare the script with the V1 summary that produced it.
+
+By default files go under **AI Edits** inside the configured transcript destination. Local snapshots, drafts, results and batch history persist in `%LOCALAPPDATA%\Transcriber\editor.sqlite3`. Deleting an exported file leaves the saved copy available for restoration. Earlier versions use the stored result, so external file edits are not imported. Treat Markdown from Codex as untrusted when opening it in other programs.
+
 ## Model compatibility
 
 The tested stack uses Torch and TorchAudio 2.11.0+cu130 and Transformers 5.27.1. Native alignment needs a matching TorchAudio build. Optional Hub kernels are disabled for offline startup. The engine checks CUDA placement of all model parameters and rejects mismatched precision. Full model revision `e7a14c47621a0b2f905fe22e42f601ac0e218201` and Nano revision `d99838e261282b5198596c33d7a106ca66230ff0` were tested. A fresh download resolves the model repository revision and records it under the model folder. For a different cache, copy both model directories including their revision files before changing Settings.
@@ -134,6 +167,12 @@ Without a path the script creates an MP4 with a blank image and five repetitions
 | 1758 s | Full | 11.24 | 5004 | 6 / 3000 |
 
 The reference is the example output in the official model card repeated to match the input. Differences use word-level edit distance after lowercasing and ignoring punctuation except apostrophes. This measures agreement with one example output. It is not an independent accuracy evaluation. The 60-repeat run used 54 chunks, 16.30 seconds cold and 11.24 warm. All 60 first-word starts matched 0.98 + 29.30 × repetition index to 10 ms precision. No overlapping words or reported alignment failures were observed. Performance on unique speech, music, noisy rooms and other languages remains unmeasured.
+
+### AI Editor validation
+
+The signed-in Codex CLI processed two synthetic transcripts through MCP using the prompt copied from the browser. The grid showed the first result before the second finished and retained both after reload. A fresh Codex session resumed a separate batch and skipped its saved file. These checks used the CLI with scoped test approvals. Desktop approval prompts were not tested.
+
+The Windows test run passed 22 Python tests with GPU testing enabled, 8 frontend tests and 2 browser tests. The 40-item concurrency test used simulated workers. Run `test_editor.py` with pytest to check storage, retries, version history and recovery without using Codex.
 
 ### Developer tests
 

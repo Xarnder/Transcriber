@@ -5,7 +5,7 @@ $python=Join-Path $dir 'env\Scripts\python.exe'
 $url='http://127.0.0.1:8742'
 if ($SetupIfNeeded) {
  $model=Join-Path $dir 'models\cohere-transcribe-2.0'
- $required=@($python, "$PSScriptRoot\web\build\index.html", "$model\revision", "$model\model.safetensors")
+ $required=@($python, "$dir\mcp-env\Scripts\python.exe", "$PSScriptRoot\web\build\index.html", "$model\revision", "$model\model.safetensors")
  if (($required | Where-Object { !(Test-Path -LiteralPath $_ -PathType Leaf) }) -or
      !(Get-Command ffmpeg.exe -ErrorAction SilentlyContinue) -or
      !(Get-Command ffprobe.exe -ErrorAction SilentlyContinue)) {

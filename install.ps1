@@ -23,6 +23,8 @@ if (!(Test-Path $python)) {Invoke-Checked py -3.12 -m venv "$dir\env"}
 Invoke-Checked $python -m pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu130
 Invoke-Checked $python -m pip install -r requirements.txt
 Invoke-Checked $python -m pip check
+if (!(Test-Path "$dir\mcp-env\Scripts\python.exe")) {Invoke-Checked py -3.12 -m venv "$dir\mcp-env"}
+Invoke-Checked "$dir\mcp-env\Scripts\python.exe" -m pip install -r requirements-editor.txt
 Invoke-Checked $python -c "import torch,torchaudio; assert torch.cuda.is_available() and torch.cuda.is_bf16_supported() and '4090' in torch.cuda.get_device_name(); print(torch.cuda.get_device_name())"
 Invoke-Checked $python download.py "$dir\models"
 if ($Nano) {Invoke-Checked $python download.py "$dir\models" --nano}

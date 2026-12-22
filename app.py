@@ -9,6 +9,8 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from engine import Engine, HOME, extract, probe, save, atomic, run
+import editor_api
+from editor_store import local
 
 PORT = 8742
 URL = f"http://127.0.0.1:{PORT}"
@@ -82,24 +84,6 @@ def update(i, **values):
         *values.values(),
         i,
     )
-
-
-def local(value):
-    p = Path(value)
-    if (
-        not p.is_absolute()
-        or len(p.drive) != 2
-        or ":" in str(p)[2:]
-        or ".." in p.parts
-        or ctypes.windll.kernel32.GetDriveTypeW(p.anchor) not in (2, 3)
-    ):
-        raise ValueError("Choose an absolute folder on a local drive")
-    for part in (*reversed(p.parents), p):
-        if part.is_symlink() or part.is_junction():
-            raise ValueError("Links and junctions are excluded")
-    if p.resolve() != p:
-        raise ValueError("Unexpected redirected path")
-    return p
 
 
 def source(j):
@@ -354,6 +338,7 @@ def metrics():
 @asynccontextmanager
 async def lifespan(app):
     init(HOME)
+    editor_api.initialize(HOME, stop)
     try:
         pynvml.nvmlInit()
     except pynvml.NVMLError:
@@ -367,6 +352,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(editor_api.router)
 
 
 @app.middleware("http")

@@ -104,9 +104,37 @@
       timing data, and SRT and VTT are optional subtitles.
     </p>
     <p>
-      Processing runs locally. For private recordings, choose folders outside
+      Transcription runs locally. For private recordings, choose folders outside
       cloud sync services.
     </p>
+  </section>
+  <section>
+    <h2>Transcribe AI Editor</h2>
+    <p>
+      Use Connect to Codex to register the local MCP server and test it in a new
+      chat. Editing can send selected text to Codex. Only choose material you
+      have permission to share.
+    </p>
+    <ol>
+      <li>
+        Select completed recordings, choose New version, then pick an original,
+        manual edit or earlier version as input.
+      </li>
+      <li>
+        Choose a preset or write instructions. Review the files and destination.
+        Try one first lets you inspect a sample before releasing the rest.
+      </li>
+      <li>
+        Create the version and paste Copy instructions for Codex into your chat.
+        Approve the editor tools. Open result compares the saved file with its
+        input.
+      </li>
+      <li>
+        If interrupted, release stalled claims after stopping the previous chat,
+        then copy the instructions again. Saved rows are skipped. Generated text
+        has no word timings.
+      </li>
+    </ol>
   </section>
   <section>
     <h2>Troubleshooting</h2>

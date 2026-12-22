@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Editor from "../lib/Editor.svelte";
+  import EditorSetup from "../lib/EditorSetup.svelte";
   import Guide from "../lib/Guide.svelte";
   import ReorderVideos from "../lib/ReorderVideos.svelte";
   import { playbackOrder } from "../lib/playback";
@@ -141,6 +143,8 @@
   onMount(() => {
     if (new URLSearchParams(location.search).get("tab") === "history")
       page = "History";
+    else if (new URLSearchParams(location.search).get("tab") === "editor")
+      page = "Transcribe AI Editor";
     api("settings").then((v) => (settings = v));
     const stream = new EventSource("/events");
     stream.onerror = () => (online = false);
@@ -211,7 +215,7 @@
 <header>
   <div class="brand"><span>▮╽▮</span> Transcriber</div>
   <nav>
-    {#each ["Transcriptions", "History", "Settings", "Help & Guide"] as item (item)}<button
+    {#each ["Transcriptions", "Transcribe AI Editor", "History", "Settings", "Help & Guide"] as item (item)}<button
         aria-current={page === item ? "page" : undefined}
         class={{ chosen: page === item }}
         onclick={() => {
@@ -231,10 +235,16 @@
 </header>
 <main>
   {#if notice}<p class="alert">{notice}</p>{/if}
-  {#if page === "Help & Guide"}
+  {#if page === "Transcribe AI Editor"}<Editor
+      library={Object.values(jobs)}
+      initial={root}
+    />{:else if page === "Help & Guide"}
     <Guide />
   {:else if page === "Settings" && settings}
-    <h1>Settings</h1>
+    <div class="row">
+      <h1>Settings</h1>
+      <EditorSetup />
+    </div>
     <form
       onsubmit={async (e) => {
         e.preventDefault();
