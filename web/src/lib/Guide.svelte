@@ -28,6 +28,25 @@
   <section>
     <h2>Playback and editing</h2>
     <p>
+      On Transcriptions, scan a folder with two or more videos. Click
+      <strong>Reorder videos</strong>, drag the rows or use the up and down
+      buttons, then click <strong>Save order</strong>. This order belongs to the
+      scanned folder and does not change the transcription queue.
+    </p>
+    <p>
+      Use Previous and Next during playback or in fullscreen. They skip audio
+      and unfinished videos. Playback continues if it was playing and stays
+      paused if you paused it.
+    </p>
+    <p>
+      Turn on <strong>Autoplay</strong> beside Next to continue in your saved order
+      with live subtitles. Start the first video and enter fullscreen once. Playback
+      stays fullscreen through the last completed video. Unsaved edits pause autoplay.
+      This browser remembers your choice.
+    </p>
+    <div><kbd>P</kbd> Previous video</div>
+    <div><kbd>N</kbd> Next video</div>
+    <p>
       Click any timed word to play from a quarter second before it. Choose At
       the word for an exact start, or increase the lead-in for context. Hover
       over a word for its start and end times. Scrolling the transcript manually
@@ -48,6 +67,29 @@
     <div><kbd>Space</kbd> Play or pause</div>
     <div><kbd>←</kbd> Back 5 seconds</div>
     <div><kbd>→</kbd> Forward 5 seconds</div>
+  </section>
+  <section>
+    <h2>Fullscreen subtitles</h2>
+    <p>
+      Open Playback for a completed video. Start the video and click Fullscreen.
+      Subtitles use the original transcript and highlight the current word when
+      word timing is available. Move the pointer to bring the controls back.
+    </p>
+    <p>
+      If the text appears too late, click Earlier. If it appears too soon, click
+      Later. Each click shifts the text by 0.1 seconds. You can also enter
+      seconds directly and press Enter. Reset returns to the original timing.
+      This browser remembers the offset for each video. Exports and transcript
+      timestamps stay unchanged.
+    </p>
+    <div><kbd>F</kbd> Enter or leave fullscreen</div>
+    <div><kbd>C</kbd> Show or hide subtitles</div>
+    <div>
+      <kbd>H</kbd> Toggle spoken-word highlighting without hiding subtitles. Your
+      browser remembers this preference across videos with word timing.
+    </div>
+    <div><kbd>[</kbd> Show 0.1 seconds earlier</div>
+    <div><kbd>]</kbd> Show 0.1 seconds later</div>
   </section>
   <section>
     <h2>Settings and files</h2>

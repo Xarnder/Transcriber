@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Guide from "../lib/Guide.svelte";
+  import ReorderVideos from "../lib/ReorderVideos.svelte";
+  import { playbackOrder } from "../lib/playback";
   let files = $state<string[]>([]);
   import Theme from "../lib/Theme.svelte";
   import { goto } from "$app/navigation";
@@ -22,6 +24,7 @@
     updated: number;
     present: number;
     has_txt: number;
+    position: number | null;
   };
   type Settings = {
     language: string;
@@ -48,7 +51,7 @@
     paused = $state(false),
     search = $state(""),
     filter = $state(""),
-    sort = $state<keyof Job>("rel"),
+    sort = $state<keyof Job>("position"),
     dir = $state(1),
     notice = $state(""),
     busy = $state(""),
@@ -67,6 +70,12 @@
             j.root.replace(/\\$/, "") + "\\" + j.rel === root),
     ),
   );
+  const videos = $derived(all.filter((j) => !/\.(mp3|wav)$/i.test(j.rel)));
+  function showOrder(ids: number[]) {
+    ids.forEach((id, i) => (jobs[id].position = i));
+    sort = "position";
+    dir = 1;
+  }
   let list = $derived(
     all
       .filter(
@@ -77,17 +86,21 @@
       .sort(
         (a, b) =>
           dir *
-          (typeof a[sort] === "number"
-            ? Number(a[sort]) - Number(b[sort])
-            : sort === "rel"
-              ? name(a.rel).localeCompare(name(b.rel), undefined, {
-                  numeric: true,
-                })
-              : sort === "root"
-                ? (a.root + a.rel.slice(0, -name(a.rel).length)).localeCompare(
-                    b.root + b.rel.slice(0, -name(b.rel).length),
-                  )
-                : a.status.localeCompare(b.status)),
+          (sort === "position"
+            ? playbackOrder(a, b)
+            : typeof a[sort] === "number"
+              ? Number(a[sort]) - Number(b[sort])
+              : sort === "rel"
+                ? name(a.rel).localeCompare(name(b.rel), undefined, {
+                    numeric: true,
+                  })
+                : sort === "root"
+                  ? (
+                      a.root + a.rel.slice(0, -name(a.rel).length)
+                    ).localeCompare(
+                      b.root + b.rel.slice(0, -name(b.rel).length),
+                    )
+                  : a.status.localeCompare(b.status)),
       ),
   );
   let active = $derived(
@@ -150,6 +163,8 @@
       });
       selected = [];
       filter = search = "";
+      sort = "position";
+      dir = 1;
     } finally {
       busy = "";
     }
@@ -397,6 +412,19 @@
     </div>
     <section class="library">
       <div class="row tools">
+        {#if page === "Transcriptions"}
+          <ReorderVideos {videos} onSaved={showOrder} />
+          {#if sort !== "position" && videos.length > 1}
+            <button
+              onclick={() => {
+                sort = "position";
+                dir = 1;
+              }}
+            >
+              Show playback order
+            </button>
+          {/if}
+        {/if}
         <input
           type="search"
           placeholder="Search files"

@@ -46,6 +46,7 @@ def init(folder):
     db.executescript("""
     pragma journal_mode=WAL;
     create table if not exists prefs(k primary key,v);
+    create table if not exists playback_order(job_id integer primary key,position integer not null);
     create table if not exists jobs(id integer primary key,root,rel,size,mtime,duration,status,progress default 0,elapsed default 0,error default '',base,config,attempt default 0,updated default 0,present default 1,unique(root,rel));
     create index if not exists queue_order on jobs(status,updated,id);
     create index if not exists destination_base on jobs(base collate nocase);
@@ -392,7 +393,8 @@ async def events():
         while not stop.is_set():
             jobs = rows(
                 """select id,root,rel,size,duration,status,progress,elapsed,error,updated,present,
-                (status='completed' and instr(config,'"txt"')>0) as has_txt from jobs"""
+                (status='completed' and instr(config,'"txt"')>0) as has_txt, position
+                from jobs left join playback_order on jobs.id=playback_order.job_id"""
             )
             diff = [j for j in jobs if prev.get(j["id"]) != j]
             prev = {j["id"]: j for j in jobs}
@@ -444,10 +446,47 @@ def choose_folder():
         picker_lock.release()
 
 
+def folder_videos(root):
+    return [
+        j
+        for j in rows(
+            """select id,rel,status,position from jobs left join playback_order
+            on jobs.id=playback_order.job_id where root=? and present=1""",
+            root,
+        )
+        if Path(j["rel"]).suffix.lower() not in (".wav", ".mp3")
+    ]
+
+
+def reorder(ids):
+    if not isinstance(ids, list) or not ids or any(type(i) is not int for i in ids):
+        raise ValueError("Choose videos to reorder.")
+    with lock:
+        videos = folder_videos(get(ids[0])["root"])
+        if len(ids) != len(videos) or set(ids) != {v["id"] for v in videos}:
+            raise ValueError(
+                "The folder contents changed. Refresh and reopen Reorder videos."
+            )
+        # Keep queue timestamps and status untouched, even during transcription.
+        db.execute("begin immediate")
+        try:
+            db.executemany(
+                "insert or replace into playback_order(job_id,position) values(?,?)",
+                ((i, n) for n, i in enumerate(ids)),
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+
 @app.post("/api/{action}")
 def api(action: str, data: dict):
     global server
     try:
+        if action == "reorder":
+            reorder(data["ids"])
+            return True
         if action == "choose-folder":
             return choose_folder()
         if action == "open-txt":
@@ -520,6 +559,13 @@ def api(action: str, data: dict):
                 atomic(edit, data["text"])
             if action == "review":
                 return dict(
+                    playlist=[
+                        v
+                        for v in folder_videos(j["root"])
+                        if v["status"] == "completed"
+                    ]
+                    if p.suffix.lower() not in (".mp3", ".wav")
+                    else [],
                     doc=json.loads(local(j["base"] + ".json").read_text("utf8")),
                     edited=edit.read_text("utf8") if edit.exists() else None,
                     formats=["json", *json.loads(j["config"])["formats"]],

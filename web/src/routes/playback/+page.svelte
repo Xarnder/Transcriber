@@ -1,16 +1,21 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { replaceState } from "$app/navigation";
+  import SubtitleVideo from "../../lib/SubtitleVideo.svelte";
   import Theme from "../../lib/Theme.svelte";
   import { request } from "../../lib/api";
   import { duration } from "../../lib/display";
   import {
     activeAt,
     groupWords,
+    playbackOrder,
+    type PlaylistEntry,
     cue,
     type TimedText,
   } from "../../lib/playback";
 
   type Review = {
+    playlist: PlaylistEntry[];
     doc: {
       source: { filename: string; duration_seconds: number };
       transcription: {
@@ -39,6 +44,67 @@
     preparing = $state(false),
     failed = $state(false);
   let source = $derived(review?.doc.source);
+  let playlist = $derived([...(review?.playlist ?? [])].sort(playbackOrder));
+  let index = $derived(playlist.findIndex((entry) => entry.id === id));
+  let switching = $state(false),
+    editing = $state(false);
+  let saved = $state("");
+  let editPanel = $state<HTMLDetailsElement>()!;
+  let autoplay = $state(false),
+    subtitles = $state(true),
+    playbackNotice = $state("");
+  const autoplayKey = "transcriber.autoplay";
+  function toggleAutoplay() {
+    autoplay = !autoplay;
+    if (autoplay) subtitles = true;
+    playbackNotice = "";
+    try {
+      localStorage.setItem(autoplayKey, String(autoplay));
+    } catch {
+      message = "Autoplay preference applies only to this session.";
+    }
+  }
+  async function skip(step: number, automatic = false) {
+    const next = playlist[index + step];
+    if (!next || index < 0 || switching) return;
+    if (automatic && (draft !== saved || editing || preparing)) {
+      playbackNotice =
+        "Autoplay paused. Finish editing or preparing this video, then choose Next.";
+      return;
+    }
+    if (preparing || editing) return;
+    if (draft !== saved && !confirm("Discard unsaved edits and change video?"))
+      return;
+    switching = true;
+    playbackNotice = "";
+    message = "";
+    try {
+      const result: Review = await request("review", { id: next.id });
+      if (!player || (automatic && (!autoplay || !player.ended))) return;
+      const resume = automatic || !player.paused || player.ended;
+      const rate = player.playbackRate;
+      player.pause();
+      player.defaultPlaybackRate = rate;
+      id = next.id;
+      review = result;
+      draft = saved = result.edited ?? result.doc.transcription.text;
+      editPanel.open = false;
+      position = 0;
+      query = "";
+      failed = false;
+      media = "/file/" + id + "/source";
+      const url = new URL(location.href);
+      url.searchParams.set("id", String(id));
+      replaceState(url, {});
+      await tick();
+      if (pane) pane.scrollTop = 0;
+      if (resume) await play();
+    } catch (e) {
+      playbackNotice = String(e);
+    } finally {
+      switching = false;
+    }
+  }
   let audio = $derived(/\.(mp3|wav)$/i.test(source?.filename ?? ""));
   let transcript = $derived(review?.doc.transcription);
   let groups = $derived(
@@ -56,6 +122,11 @@
     "." +
     String(Math.floor(s * 100 + 0.00001) % 100).padStart(2, "0");
   onMount(() => {
+    try {
+      autoplay = localStorage.getItem(autoplayKey) === "true";
+    } catch {
+      // Keep autoplay opt-in when browser storage is unavailable.
+    }
     const params = new URLSearchParams(location.search);
     fromHistory = params.get("from") === "history";
     id = Number(params.get("id"));
@@ -65,7 +136,7 @@
     }
     request("review", { id })
       .then((result: Review) => {
-        draft = result.edited ?? result.doc.transcription.text;
+        draft = saved = result.edited ?? result.doc.transcription.text;
         media = "/file/" + id + "/source";
         review = result;
       })
@@ -81,12 +152,55 @@
     if (target.top < box.top || target.bottom > box.bottom)
       pane.scrollTop += target.top - box.top - box.height * 0.32;
   });
+  // Start on play instead of waiting for the first timeupdate. A short
+  // opening word can be over before the browser emits that event.
+  function trackClock(element: HTMLMediaElement) {
+    let frame = 0;
+    function sync() {
+      position = element.currentTime;
+    }
+    function tick() {
+      sync();
+      frame = requestAnimationFrame(tick);
+    }
+    function stop() {
+      cancelAnimationFrame(frame);
+      sync();
+    }
+    function start() {
+      playbackNotice = "";
+      cancelAnimationFrame(frame);
+      tick();
+    }
+    const listeners = {
+      play: start,
+      pause: stop,
+      ended: stop,
+      emptied: stop,
+      seeking: sync,
+      seeked: sync,
+      loadedmetadata: sync,
+      timeupdate: sync,
+    };
+    for (const [event, handler] of Object.entries(listeners))
+      element.addEventListener(event, handler);
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const [event, handler] of Object.entries(listeners))
+        element.removeEventListener(event, handler);
+    };
+  }
   async function play(start?: number) {
     message = "";
     try {
       if (start !== undefined) player.currentTime = cue(start, lead);
       await player.play();
     } catch (e) {
+      if (e instanceof DOMException && e.name === "NotAllowedError") {
+        playbackNotice =
+          "Your browser paused playback. Press Play to continue.";
+        return;
+      }
       if (!(e instanceof DOMException && e.name === "AbortError"))
         message = audio
           ? "Unable to play this audio file. Check the original recording."
@@ -100,9 +214,15 @@
       e.ctrlKey ||
       e.metaKey ||
       (e.target instanceof HTMLElement &&
-        e.target.closest("input,textarea,select,video,audio,summary"))
+        e.target.closest("input,textarea,select,summary,[contenteditable]"))
     )
       return;
+    if (!audio && (e.code === "KeyP" || e.code === "KeyN")) {
+      e.preventDefault();
+      if (!e.repeat) skip(e.code === "KeyP" ? -1 : 1);
+      return;
+    }
+    if (e.target instanceof HTMLMediaElement) return;
     if (e.code === "Space") {
       if (
         e.target instanceof HTMLElement &&
@@ -123,6 +243,8 @@
     }
   }
   async function action(kind: string) {
+    if (switching || preparing || editing) return;
+    editing = kind === "edit";
     message = "";
     const text = draft;
     try {
@@ -137,11 +259,16 @@
         media = "/file/" + id + "/proxy";
         message = "Playback proxy ready";
       }
-      if (kind === "edit") message = "Edit saved locally";
+      if (kind === "edit") {
+        saved = text;
+        playbackNotice = "";
+        message = "Edit saved locally";
+      }
     } catch (e) {
       message = String(e);
     } finally {
       preparing = false;
+      editing = false;
     }
   }
 </script>
@@ -150,6 +277,42 @@
   <title>{source?.filename ?? "Playback"} · Transcriber</title>
 </svelte:head>
 <svelte:window onkeydown={shortcuts} />
+{#snippet navigation()}
+  <div class="video-nav" role="group" aria-label="Video navigation">
+    <button
+      disabled={index <= 0 || switching || preparing || editing}
+      aria-keyshortcuts="P"
+      title={"Previous video (P) · " +
+        (playlist[index - 1]?.rel ?? "Start of list")}
+      onclick={() => skip(-1)}
+    >
+      ← Previous
+    </button>
+    <span>{index + 1} / {playlist.length}</span>
+    <button
+      disabled={index < 0 ||
+        index >= playlist.length - 1 ||
+        switching ||
+        preparing ||
+        editing}
+      aria-keyshortcuts="N"
+      title={"Next video (N) · " + (playlist[index + 1]?.rel ?? "End of list")}
+      onclick={() => skip(1)}
+    >
+      Next →
+    </button>
+    <button
+      class="autoplay"
+      role="switch"
+      aria-label="Autoplay"
+      aria-checked={autoplay}
+      title="Play the next completed video in your saved order"
+      onclick={toggleAutoplay}
+    >
+      Autoplay {autoplay ? "on" : "off"}
+    </button>
+  </div>
+{/snippet}
 <header>
   <div class="brand"><span>▮╽▮</span> Transcriber</div>
   <a href={fromHistory ? "/?tab=history" : "/"}>
@@ -163,6 +326,7 @@
     <div class="row heading">
       <h1>{source.filename}</h1>
       <small>Playback · {duration(source.duration_seconds)}</small>
+      {#if !audio && index >= 0}{@render navigation()}{/if}
     </div>
     <div class="workspace">
       <section class="deck">
@@ -172,20 +336,35 @@
             preload="metadata"
             bind:this={player}
             src={media}
-            bind:currentTime={position}
+            {@attach trackClock}
             onerror={() => (failed = true)}
           ></audio>
         {:else}
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video
-            controls
-            playsinline
-            preload="metadata"
-            bind:this={player}
-            src={media}
-            bind:currentTime={position}
-            onerror={() => (failed = true)}
-          ></video>
+          <SubtitleVideo
+            bind:enabled={subtitles}
+            {playbackNotice}
+            {navigation}
+            {groups}
+            {position}
+            {failed}
+            recording={id + "." + source.duration_seconds}
+          >
+            <!-- svelte-ignore a11y_media_has_caption -->
+            <video
+              onended={() => {
+                if (autoplay) skip(1, true);
+              }}
+              controlslist="nofullscreen"
+              controls
+              playsinline
+              preload="metadata"
+              bind:this={player}
+              src={media}
+              {@attach trackClock}
+              onerror={() => (failed = true)}
+            ></video>
+          </SubtitleVideo>
+          {#if playbackNotice}<p role="status">{playbackNotice}</p>{/if}
         {/if}
         {#if failed}<p class="alert">
             {audio
@@ -225,10 +404,12 @@
               {ext.toUpperCase()}
             </a>{/each}
         </div>
-        <details>
+        <details bind:this={editPanel}>
           <summary>Edit a copy</summary>
-          <textarea aria-label="Edited transcript" bind:value={draft}
-          ></textarea>
+          <textarea
+            aria-label="Edited transcript"
+            bind:value={draft}
+            disabled={switching}></textarea>
           <p>
             Word timing follows the original. Edits are saved separately without
             timestamps.
@@ -309,6 +490,26 @@
 </main>
 
 <style>
+  .video-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .video-nav span {
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+  }
+  .video-nav button {
+    padding: 8px 11px;
+  }
+  .autoplay[aria-checked="true"] {
+    background: var(--accent);
+    color: light-dark(white, #08281f);
+    border-color: transparent;
+  }
   header {
     padding-block: 14px;
   }
@@ -328,12 +529,6 @@
     grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
     gap: 22px;
     align-items: start;
-  }
-  video {
-    background: #060b10;
-    border-radius: 10px;
-    width: 100%;
-    max-height: 42vh;
   }
   .controls {
     margin: 12px 0 20px;
@@ -426,9 +621,7 @@
     section {
       padding: 15px;
     }
-    video {
-      max-height: 30dvh;
-    }
+
     .passage {
       display: block;
     }

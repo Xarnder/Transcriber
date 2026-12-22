@@ -1,5 +1,11 @@
 import { test, expect } from "vitest";
-import { cue, groupWords, activeAt } from "./playback";
+import {
+  moveVideo,
+  playbackOrder,
+  cue,
+  groupWords,
+  activeAt,
+} from "./playback";
 test("lead-in clamps to zero and supports exact seeking", () => {
   expect(cue(0.1, 0.25)).toBe(0);
   expect(cue(4.25, 0.25)).toBe(4);
@@ -23,4 +29,19 @@ test("timestamps select only the speaking word and preserve adjacent segments", 
     [0, 0.25, 0.49, 0.5, 0.65, 0.95, 1, 2].map((t) => activeAt(words, t)),
   ).toEqual([-1, 0, 0, 1, -1, -1, 2, -1]);
   expect(groupWords(words, [])[0].items).toEqual([]);
+});
+
+test("playback ordering moves in both directions and appends new recordings", () => {
+  const items = ["c.mp4", "b.mp4", "d.mp4", "a.mp4"].map((rel, i) => ({
+    rel,
+    id: i,
+    status: "completed",
+    position: i < 2 ? i : null,
+  }));
+  const sorted = [...items].sort(playbackOrder);
+  expect(sorted.map((item) => item.id)).toEqual([0, 1, 3, 2]);
+  const moved = moveVideo(sorted, 0, 2);
+  expect(moved.map((item) => item.id)).toEqual([1, 3, 0, 2]);
+  expect(moveVideo(moved, 2, 0)).toEqual(sorted);
+  expect(moveVideo(sorted, 0, -1)).toEqual(sorted);
 });

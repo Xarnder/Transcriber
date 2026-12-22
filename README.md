@@ -1,8 +1,8 @@
 # Transcriber for Windows
 
-Transcribe audio and video locally with [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) on an NVIDIA RTX 4090. Click a word in the transcript to hear it in context, save an edited copy, or export subtitles. After setup, transcription works offline without an account or API key.
+Transcribe audio and video locally with [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) on an NVIDIA RTX 4090. Click a word to hear it in context, edit a copy of the transcript, or watch a sequence of videos in fullscreen with synchronized subtitles. After setup, transcription works offline without an account or API key.
 
-**[Download the ZIP](https://github.com/Xarnder/Transcriber/archive/refs/heads/main.zip)** · [Installation](#quick-start) · [Playback](#playback-and-editing) · [Benchmarks](#validation)
+**[Download the ZIP](https://github.com/Xarnder/Transcriber/archive/refs/heads/main.zip)** · [Installation](#quick-start) · [Playback](#playback-and-editing) · [Autoplay](#playback-order-and-autoplay) · [Shortcuts](#keyboard-shortcuts) · [Benchmarks](#validation)
 
 | Type | Supported formats |
 | --- | --- |
@@ -50,6 +50,8 @@ One upcoming audio track can be prepared while the GPU works. If GPU memory runs
 
 ## Playback and editing
 
+### Review a recording
+
 Choose **Playback** or click a completed filename to open its dedicated playback page. For just the plain text, **Open TXT** opens the original export in your default Windows text editor when TXT was enabled for that job.
 
 | Action | How it works |
@@ -63,6 +65,40 @@ Choose **Playback** or click a completed filename to open its dedicated playback
 If only segment timestamps appear, enable **Include words in JSON** in Settings and re-run the recording. Words the model couldn’t align have no invented timestamps. For video formats your browser can’t play, choose **Create playback proxy** to create an H.264/AAC copy without modifying the original.
 
 Edits are stored without timestamps under `%LOCALAPPDATA%\Transcriber\edits`, keyed by job ID and source modification time. Re-running the same source version retains the edited copy. Playback proxies remain in LocalAppData until removed.
+
+### Playback order and autoplay
+
+1. On **Transcriptions**, scan a folder with at least two videos and click **Reorder videos**.
+2. Drag each row into position or use the up and down buttons. Click **Save order**. The order is saved in SQLite for that folder. New videos appear at the end. Sorting the table changes only the view. Click **Show playback order** to return to your saved sequence.
+3. Open **Playback** for the video you want to start with. Turn on **Autoplay** beside **Next**, press Play, and enter **Fullscreen** once. Move the pointer to reveal the controls.
+
+Autoplay advances through completed videos in the saved order, skipping audio files and unfinished jobs. It keeps the player fullscreen, preserves playback speed, and loads each video's subtitles and timing adjustment. It stops at the last video. If you have unsaved edits, autoplay pauses so you can save them before choosing **Next**.
+
+Autoplay is off by default. Your browser remembers your choice. You can also use **Previous** and **Next** manually while playing or paused. Reordering never moves source files or changes the transcription queue.
+
+### Fullscreen subtitles
+
+Subtitles come from the original timed transcript, so you don't need to export SRT or VTT files first. Turning on autoplay enables subtitles. Use **Subtitles** to hide or show them independently. If the browser blocks fullscreen, the player expands to fill the browser window.
+
+**Highlight** marks the current word with dark text on a yellow background. Switch it off for plain subtitles. Your browser remembers this setting across videos. Recordings with only segment timing display whole segments without the word highlight control.
+
+**Adjust subtitle timing** with **Earlier** if the text appears late or **Later** if it appears early. Each click shifts the text by 0.1 seconds. For finer adjustments, enter a signed value in seconds and press Enter. For example, `-0.35` shows subtitles 350 ms earlier. **Reset** restores the original timing.
+
+Your browser remembers the offset separately for each video. It changes only the subtitle overlay. Word navigation, exported files and original timestamps stay unchanged.
+
+### Keyboard shortcuts
+
+Use these shortcuts outside text fields and native media controls.
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| ← / → | Seek back or forward five seconds |
+| P / N | Previous or next completed video |
+| F / Esc | Toggle fullscreen or exit fullscreen |
+| C | Show or hide subtitles |
+| H | Toggle spoken-word highlighting |
+| `[` / `]` | Shift subtitles 0.1 seconds earlier or later |
 
 ## Model compatibility
 

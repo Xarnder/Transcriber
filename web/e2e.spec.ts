@@ -6,7 +6,10 @@ test("scan, transcribe, seek, edit", async ({ page }) => {
   await page.getByText("Local session", { exact: false }).waitFor();
   await page
     .getByLabel("Root directory")
-    .fill(process.env.TRANSCRIBER_TEST_DIR ?? process.env.LOCALAPPDATA + "\\Transcriber\\validation");
+    .fill(
+      process.env.TRANSCRIBER_TEST_DIR ??
+        process.env.LOCALAPPDATA + "\\Transcriber\\validation",
+    );
   await page.getByLabel("Root directory").press("Enter");
   await page.getByRole("checkbox", { name: /Speech test/ }).check();
   await page.getByText(/Transcribe selected/).click();
@@ -43,6 +46,86 @@ test("scan, transcribe, seek, edit", async ({ page }) => {
   await expect
     .poll(() => page.locator("video").evaluate((v) => v.currentTime))
     .toBeLessThan(2);
+  const video = page.locator("video");
+  await video.evaluate((v) => {
+    v.pause();
+    v.currentTime = 1.3;
+  });
+  const offset = page.getByLabel("Subtitle offset in seconds");
+  const spoken = page.locator(".subtitles .speaking");
+  await expect(spoken).toHaveText("thermal");
+  await expect(spoken).toHaveCSS("background-color", "rgb(255, 223, 56)");
+  await expect(spoken).toHaveCSS("color", "rgb(17, 21, 12)");
+  const highlight = page.getByRole("button", { name: "Highlight spoken word" });
+  await expect(highlight).toHaveAttribute("aria-pressed", "true");
+  await highlight.click();
+  await expect(spoken).toHaveCount(0);
+  await expect(page.locator(".subtitles")).toContainText("thermal");
+  await page.getByRole("button", { name: "Fullscreen", exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        document.fullscreenElement?.contains(
+          document.querySelector(".subtitles"),
+        ),
+      ),
+    )
+    .toBe(true);
+  await expect(highlight).toHaveAttribute("aria-pressed", "false");
+  await highlight.click();
+  await expect(spoken).toHaveText("thermal");
+  await expect(spoken).toHaveCSS("background-color", "rgb(255, 223, 56)");
+  await page.getByRole("button", { name: /Later/ }).click();
+  await expect(offset).toHaveValue("0.1");
+  await page.keyboard.press("BracketRight");
+  await expect(spoken).toHaveText("Their");
+  await page.keyboard.press("BracketLeft");
+  await page.getByRole("button", { name: /Earlier/ }).click();
+  await expect(offset).toHaveValue("0");
+  await offset.fill("-0.5");
+  await offset.press("Enter");
+  await expect(spoken).toHaveText("behavior");
+  expect(await video.evaluate((v) => v.currentTime)).toBeCloseTo(1.3);
+  await page.keyboard.press("c");
+  await expect(page.locator(".subtitles")).toHaveCount(0);
+  await page.keyboard.press("c");
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(spoken).toHaveText("thermal");
+  await page.keyboard.press("Space");
+  await expect.poll(() => video.evaluate((v) => v.paused)).toBe(false);
+  await expect
+    .poll(() => video.evaluate((v) => v.currentTime))
+    .toBeGreaterThan(1.5);
+  await expect(spoken).toHaveText("behavior");
+  await expect(spoken).toHaveCSS("background-color", "rgb(255, 223, 56)");
+  await page.keyboard.press("Space");
+  await expect.poll(() => video.evaluate((v) => v.paused)).toBe(true);
+  await video.evaluate((v) => {
+    v.currentTime = 30.65;
+  });
+  await expect(spoken).toHaveText("thermal");
+  await page.keyboard.press("f");
+  await expect
+    .poll(() => page.evaluate(() => document.fullscreenElement === null))
+    .toBe(true);
+  await offset.fill("0.75");
+  await offset.press("Enter");
+  await page.keyboard.press("h");
+  await expect(highlight).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await expect(offset).toHaveValue("0.75");
+  await expect(highlight).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await page.evaluate(() => {
+    Element.prototype.requestFullscreen = () =>
+      Promise.reject(new Error("Unavailable"));
+  });
+  await page.getByRole("button", { name: "Fullscreen", exact: true }).click();
+  await expect(page.getByText(/Fullscreen unavailable/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Fullscreen", exact: true }),
+  ).toBeVisible();
   await page.getByText("Edit a copy", { exact: true }).click();
   await page.getByLabel("Edited transcript").fill("Edited copy");
   await page.getByText("Save edit").click();

@@ -197,3 +197,22 @@ def test_open_txt(library, monkeypatch):
     with pytest.raises(app.HTTPException):
         app.api("open-txt", dict(id=1))
     assert len(calls) == 1
+
+
+def test_saved_order_is_separate_from_queue(library):
+    (library / "audio.wav").touch()
+    app.scan(library)
+    app.enqueue([1, 2, 3])
+    before = app.rows("select id,status,updated from jobs order by id")
+    app.api("reorder", dict(ids=[2, 1]))
+    for invalid in ([2, 1, 3], [2, 2], [1], []):
+        with pytest.raises(app.HTTPException):
+            app.api("reorder", dict(ids=invalid))
+    assert app.rows("select id,status,updated from jobs order by id") == before
+    app.db.close()
+    app.init(app.HOME)
+    assert {v["id"]: v["position"] for v in app.folder_videos(str(library))} == {
+        1: 1,
+        2: 0,
+    }
+    assert app.pending()[0]["id"] == 1

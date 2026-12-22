@@ -20,3 +20,38 @@ export function groupWords(segments: TimedText[], words: TimedText[]) {
 export function cue(start: number, lead: number) {
   return Math.max(0, start - lead);
 }
+
+export type PlaylistEntry = {
+  id: number;
+  rel: string;
+  position: number | null;
+  status: string;
+};
+
+export function playbackOrder(a: PlaylistEntry, b: PlaylistEntry) {
+  const last = Number.MAX_SAFE_INTEGER;
+  const filename = (path: string) => path.split("\\").pop() ?? path;
+  return (
+    (a.position ?? last) - (b.position ?? last) ||
+    filename(a.rel).localeCompare(filename(b.rel), undefined, {
+      numeric: true,
+    }) ||
+    a.rel.localeCompare(b.rel) ||
+    a.id - b.id
+  );
+}
+
+export function moveVideo<T>(items: T[], from: number, to: number) {
+  if (
+    from === to ||
+    from < 0 ||
+    to < 0 ||
+    from >= items.length ||
+    to >= items.length
+  )
+    return items;
+  const next = [...items];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}
